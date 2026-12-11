@@ -1,0 +1,109 @@
+name: Build Atomic Chat 2.6.6 Turkish (Windows)
+
+on:
+  push:
+    branches:
+      - "build/atomic-chat-2.6.6-tr"
+    paths:
+      - "Atomic-Chat-2.6.6-Turkce-Yama.zip"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows x64 installer
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Checkout temporary build files
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Checkout official Atomic Chat v2.6.6
+        uses: actions/checkout@v4
+        with:
+          repository: AtomicBot-ai/Atomic-Chat
+          ref: v2.6.6
+          path: atomic-chat
+          persist-credentials: false
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.0"
+
+      - name: Install GNU Make
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: make
+
+      - name: Apply and validate Turkish localization
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Join-Path $env:GITHUB_WORKSPACE "overlay\Atomic-Chat-2.6.6-Turkce-Yama.zip"
+          if (-not (Test-Path -LiteralPath $archive)) { throw "Turkish patch ZIP not found: $archive" }
+
+          $patchRoot = Join-Path $env:RUNNER_TEMP "atomic-chat-tr-patch"
+          New-Item -ItemType Directory -Path $patchRoot -Force | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $patchRoot -Force
+
+          $sourceRoot = Join-Path $env:GITHUB_WORKSPACE "atomic-chat"
+          $localeSource = Join-Path $patchRoot "web-app\src\locales\tr"
+          $localeTarget = Join-Path $sourceRoot "web-app\src\locales\tr"
+          if (-not (Test-Path -LiteralPath $localeSource)) { throw "Turkish locale folder missing in patch ZIP" }
+
+          New-Item -ItemType Directory -Path $localeTarget -Force | Out-Null
+          Copy-Item -Path (Join-Path $localeSource "*") -Destination $localeTarget -Recurse -Force
+          Copy-Item -LiteralPath (Join-Path $patchRoot "web-app\src\containers\LanguageSwitcher.tsx") -Destination (Join-Path $sourceRoot "web-app\src\containers\LanguageSwitcher.tsx") -Force
+          Copy-Item -LiteralPath (Join-Path $patchRoot "web-app\src\types\app.d.ts") -Destination (Join-Path $sourceRoot "web-app\src\types\app.d.ts") -Force
+
+          $jsonFiles = Get-ChildItem -LiteralPath $localeTarget -Filter "*.json" -File
+          if ($jsonFiles.Count -ne 34) { throw "Expected 34 Turkish locale JSON files, found $($jsonFiles.Count)" }
+          foreach ($file in $jsonFiles) {
+            Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json | Out-Null
+          }
+          if ((Get-Content -LiteralPath (Join-Path $sourceRoot "web-app\src\containers\LanguageSwitcher.tsx") -Raw) -notmatch "value: 'tr'") {
+            throw "Turkish language selector entry was not applied"
+          }
+          Write-Host "Validated $($jsonFiles.Count) Turkish locale files."
+
+      - name: Install project dependencies
+        shell: pwsh
+        working-directory: atomic-chat
+        run: |
+          corepack enable
+          corepack prepare yarn@4.5.3 --activate
+          yarn --version
+          yarn install --immutable
+
+      - name: Build Windows app and installers
+        shell: pwsh
+        working-directory: atomic-chat
+        run: yarn build:tauri:win32
+
+      - name: Show generated installer files
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:GITHUB_WORKSPACE "atomic-chat\src-tauri\target\release\bundle"
+          if (-not (Test-Path -LiteralPath $bundle)) { throw "Tauri bundle folder was not created" }
+          Get-ChildItem -LiteralPath $bundle -Recurse -File | Select-Object FullName, Length
+          $installers = Get-ChildItem -LiteralPath $bundle -Recurse -File | Where-Object { $_.Extension -in ".exe", ".msi" }
+          if (-not $installers) { throw "No Windows installer (.exe or .msi) was generated" }
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-Chat-2.6.6-Turkce-Windows
+          path: atomic-chat/src-tauri/target/release/bundle/
+          if-no-files-found: error
+          retention-days: 7
