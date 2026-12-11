@@ -58,9 +58,15 @@ jobs:
           $makePath = "C:\msys64\ucrt64\bin"
           $msysPath = "C:\msys64\usr\bin"
           if (-not (Test-Path $makePath)) { throw "MSYS2 make was not installed at $makePath" }
-          $env:PATH = "$makePath;$msysPath;$env:PATH"
+          # Keep MSYS2 usr/bin out of PATH: its tar.exe treats Windows drive
+          # paths as remote hosts. The project build must resolve Windows tar.exe.
+          $remainingPath = ($env:PATH -split ';' | Where-Object { $_.TrimEnd('\') -ne $msysPath.TrimEnd('\') }) -join ';'
+          $env:PATH = "$makePath;$remainingPath"
           "PATH=$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           make --version
+          $tarCommand = Get-Command tar.exe -ErrorAction Stop
+          Write-Host "Using tar: $($tarCommand.Source)"
+          if ($tarCommand.Source -like "$msysPath*") { throw "MSYS2 tar is still taking precedence over Windows tar.exe" }
           if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw "MSVC compiler environment was not initialized" }
 
       - name: Apply and validate Turkish localization
