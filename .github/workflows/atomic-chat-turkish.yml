@@ -5,7 +5,7 @@ on:
     branches:
       - "build/atomic-chat-2.6.6-tr"
     paths:
-      - "Atomic-Chat-2.6.6-Turkce-Yama.tar.xz"
+      - "atomic-chat-tr-payload/**"
 
 permissions:
   contents: read
@@ -39,6 +39,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
@@ -55,17 +60,28 @@ jobs:
         shell: pwsh
         run: |
           $makePath = "C:\msys64\ucrt64\bin"
+          $msysPath = "C:\msys64\usr\bin"
           if (-not (Test-Path $makePath)) { throw "MSYS2 make was not installed at $makePath" }
-          $env:PATH = "$makePath;$env:PATH"
+          $env:PATH = "$makePath;$msysPath;$env:PATH"
           "PATH=$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           make --version
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw "MSVC compiler environment was not initialized" }
 
-      - name: Apply and validate Turkish localization
+      - name: Reassemble Turkish patch archive
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $archive = Join-Path $env:GITHUB_WORKSPACE "overlay\Atomic-Chat-2.6.6-Turkce-Yama.tar.xz"
-          if (-not (Test-Path -LiteralPath $archive)) { throw "Turkish patch archive not found: $archive" }
+          $partsDir = Join-Path $env:GITHUB_WORKSPACE "overlay\atomic-chat-tr-payload"
+          $parts = @(Get-ChildItem -LiteralPath $partsDir -Filter "part-*.b64" -File | Sort-Object Name)
+          if ($parts.Count -ne 12) { throw "Expected 12 patch parts, found $($parts.Count)" }
+          $builder = [System.Text.StringBuilder]::new()
+          foreach ($part in $parts) {
+            [void]$builder.Append((Get-Content -LiteralPath $part.FullName -Raw).Trim())
+          }
+          $archive = Join-Path $env:RUNNER_TEMP "Atomic-Chat-2.6.6-Turkce-Yama.tar.xz"
+          [System.IO.File]::WriteAllBytes($archive, [Convert]::FromBase64String($builder.ToString()))
+          tar -tJf $archive | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Reassembled patch archive is invalid" }
 
           $patchRoot = Join-Path $env:RUNNER_TEMP "atomic-chat-tr-patch"
           New-Item -ItemType Directory -Path $patchRoot -Force | Out-Null
