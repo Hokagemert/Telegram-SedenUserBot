@@ -135,6 +135,9 @@ jobs:
         working-directory: atomic-chat
         env:
           NODE_OPTIONS: "--max-old-space-size=8192"
+          # The extension workspace resolves the freshly packed local core.tgz.
+          # Yarn must be allowed to refresh extensions/yarn.lock for its new hash.
+          YARN_ENABLE_IMMUTABLE_INSTALLS: "false"
         run: |
           yarn build:tauri:plugin:api
           if ($LASTEXITCODE -ne 0) { throw "Tauri plugin API build failed" }
