@@ -6,6 +6,7 @@ on:
       - "build/atomic-chat-2.6.6-tr"
     paths:
       - "Atomic-Chat-2.6.6-Turkce-Yama.tar.xz"
+      - ".github/workflows/atomic-chat-turkish.yml"
 
 permissions:
   contents: read
@@ -71,8 +72,16 @@ jobs:
 
           $patchRoot = Join-Path $env:RUNNER_TEMP "atomic-chat-tr-patch"
           New-Item -ItemType Directory -Path $patchRoot -Force | Out-Null
-          tar -xf $archive -C $patchRoot
-          if ($LASTEXITCODE -ne 0) { throw "Could not extract Turkish patch archive" }
+          # MSYS2 tar interprets a Windows drive path (D:\...) as a remote host.
+          # Convert both paths to MSYS format before invoking its tar binary.
+          $cygpath = "C:\msys64\usr\bin\cygpath.exe"
+          $tarExe = "C:\msys64\usr\bin\tar.exe"
+          if (-not (Test-Path -LiteralPath $cygpath)) { throw "MSYS2 cygpath was not found" }
+          if (-not (Test-Path -LiteralPath $tarExe)) { throw "MSYS2 tar was not found" }
+          $archiveUnix = & $cygpath -u $archive
+          $patchRootUnix = & $cygpath -u $patchRoot
+          & $tarExe -xf $archiveUnix -C $patchRootUnix
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract Turkish patch archive (tar exit code $LASTEXITCODE)" }
 
           $sourceRoot = Join-Path $env:GITHUB_WORKSPACE "atomic-chat"
           $localeSource = Join-Path $patchRoot "web-app\src\locales\tr"
