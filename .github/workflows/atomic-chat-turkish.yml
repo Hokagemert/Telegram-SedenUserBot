@@ -126,6 +126,40 @@ jobs:
           corepack prepare yarn@4.5.3 --activate
           yarn --version
           yarn install --immutable
+          if ($LASTEXITCODE -ne 0) { throw "yarn install failed" }
+
+      # Match the official Windows release pipeline: these steps create the
+      # extension/core tarballs that the Tauri bundle embeds under resources.
+      - name: Build Tauri plugin API, core, and extensions
+        shell: pwsh
+        working-directory: atomic-chat
+        env:
+          NODE_OPTIONS: "--max-old-space-size=8192"
+        run: |
+          yarn build:tauri:plugin:api
+          if ($LASTEXITCODE -ne 0) { throw "Tauri plugin API build failed" }
+          yarn build:core
+          if ($LASTEXITCODE -ne 0) { throw "Atomic Chat core package build failed" }
+          yarn build:extensions
+          if ($LASTEXITCODE -ne 0) { throw "Extension package build failed" }
+
+      - name: Generate Windows app icons
+        shell: pwsh
+        working-directory: atomic-chat
+        run: |
+          yarn build:icon
+          if ($LASTEXITCODE -ne 0) { throw "Windows icon generation failed" }
+
+      - name: Copy bundled resources into Tauri
+        shell: pwsh
+        working-directory: atomic-chat
+        run: |
+          yarn copy:assets:tauri
+          if ($LASTEXITCODE -ne 0) { throw "Copying Tauri bundle resources failed" }
+          $preInstall = "src-tauri\resources\pre-install"
+          $tarballs = @(Get-ChildItem -LiteralPath $preInstall -Filter "*.tgz" -File -ErrorAction Stop)
+          if ($tarballs.Count -eq 0) { throw "No extension/core tarballs were created in $preInstall" }
+          Write-Host "Prepared $($tarballs.Count) pre-install extension/core tarballs."
 
       - name: Build Windows app and installers
         shell: pwsh
