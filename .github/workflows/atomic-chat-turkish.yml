@@ -5,14 +5,14 @@ on:
     branches:
       - "build/atomic-chat-2.6.6-tr"
     paths:
-      - "atomic-chat-tr-payload/READY"
+      - "Atomic-Chat-2.6.6-Turkce-Yama.tar.xz"
 
 permissions:
   contents: read
 
 jobs:
   build-windows:
-    name: Windows x64 installer
+    name: Windows x64 installer (unsigned)
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install MSVC environment
+      - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -62,21 +62,12 @@ jobs:
           make --version
           if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw "MSVC compiler environment was not initialized" }
 
-      - name: Reassemble Turkish patch archive
+      - name: Apply and validate Turkish localization
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $partsDir = Join-Path $env:GITHUB_WORKSPACE "overlay\atomic-chat-tr-payload"
-          $parts = @(Get-ChildItem -LiteralPath $partsDir -Filter "part-*.b64" -File | Sort-Object Name)
-          if ($parts.Count -ne 18) { throw "Expected 18 patch parts, found $($parts.Count)" }
-          $builder = [System.Text.StringBuilder]::new()
-          foreach ($part in $parts) {
-            [void]$builder.Append((Get-Content -LiteralPath $part.FullName -Raw).Trim())
-          }
-          $archive = Join-Path $env:RUNNER_TEMP "Atomic-Chat-2.6.6-Turkce-Yama.tar.xz"
-          [System.IO.File]::WriteAllBytes($archive, [Convert]::FromBase64String($builder.ToString()))
-          tar -tJf $archive | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Reassembled patch archive is invalid" }
+          $archive = Join-Path $env:GITHUB_WORKSPACE "overlay\Atomic-Chat-2.6.6-Turkce-Yama.tar.xz"
+          if (-not (Test-Path -LiteralPath $archive)) { throw "Turkish patch archive not found: $archive" }
 
           $patchRoot = Join-Path $env:RUNNER_TEMP "atomic-chat-tr-patch"
           New-Item -ItemType Directory -Path $patchRoot -Force | Out-Null
@@ -103,7 +94,7 @@ jobs:
           }
           Write-Host "Validated $($jsonFiles.Count) Turkish locale files."
 
-      - name: Set up Python for icon generation
+      - name: Set up Python 3.12 and Pillow
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
