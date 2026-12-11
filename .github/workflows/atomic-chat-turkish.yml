@@ -235,6 +235,23 @@ jobs:
           if (-not (Test-Path -LiteralPath $server)) { throw "Upstream llama.cpp server is missing: $server" }
           Write-Host "Verified upstream llama.cpp CPU fallback: $server"
 
+      - name: Prevent untranslated upstream auto-updates
+        shell: pwsh
+        working-directory: atomic-chat
+        run: |
+          $configPath = "src-tauri\tauri.conf.json"
+          $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+          # Officially signed upstream updates would replace the localized app.
+          # Disable the upstream feed in this Turkish build; localized updates
+          # will be distributed as rebuilt Turkish installers instead.
+          $config.plugins.updater.endpoints = @()
+          $config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $configPath -Encoding utf8
+          $verify = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+          if (@($verify.plugins.updater.endpoints).Count -ne 0) {
+            throw "Upstream updater endpoint was not disabled"
+          }
+          Write-Host "Verified: upstream auto-update feed disabled for Turkish build."
+
       - name: Build Windows app and installers
         shell: pwsh
         working-directory: atomic-chat
