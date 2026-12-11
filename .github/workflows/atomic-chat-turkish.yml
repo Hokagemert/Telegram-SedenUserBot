@@ -53,6 +53,7 @@ jobs:
           toolchain: "1.99.0"
 
       - name: Install GNU Make
+        id: setup-msys2
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -61,10 +62,17 @@ jobs:
 
       - name: Add MSYS2 tools to PATH
         shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.setup-msys2.outputs.msys2-location }}
         run: |
-          $makePath = "C:\msys64\ucrt64\bin"
-          $msysPath = "C:\msys64\usr\bin"
-          if (-not (Test-Path $makePath)) { throw "MSYS2 make was not installed at $makePath" }
+          $ErrorActionPreference = "Stop"
+          $msysRoot = $env:MSYS2_LOCATION
+          if (-not $msysRoot -or -not (Test-Path -LiteralPath $msysRoot)) {
+            throw "MSYS2 did not expose a valid installation path: '$msysRoot'"
+          }
+          $makePath = Join-Path $msysRoot "ucrt64\bin"
+          $msysPath = Join-Path $msysRoot "usr\bin"
+          if (-not (Test-Path -LiteralPath $makePath)) { throw "MSYS2 UCRT64 bin folder is missing: $makePath" }
           # Keep MSYS2 usr/bin out of PATH: its tar.exe treats Windows drive
           # paths as remote hosts. The project build must resolve Windows tar.exe.
           $remainingPath = ($env:PATH -split ';' | Where-Object { $_.TrimEnd('\') -ne $msysPath.TrimEnd('\') }) -join ';'
@@ -78,6 +86,8 @@ jobs:
 
       - name: Apply and validate Turkish localization
         shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.setup-msys2.outputs.msys2-location }}
         run: |
           $ErrorActionPreference = "Stop"
           $archive = Join-Path $env:GITHUB_WORKSPACE "overlay\Atomic-Chat-2.6.6-Turkce-Yama.tar.xz"
@@ -87,8 +97,8 @@ jobs:
           New-Item -ItemType Directory -Path $patchRoot -Force | Out-Null
           # MSYS2 tar interprets a Windows drive path (D:\...) as a remote host.
           # Convert both paths to MSYS format before invoking its tar binary.
-          $cygpath = "C:\msys64\usr\bin\cygpath.exe"
-          $tarExe = "C:\msys64\usr\bin\tar.exe"
+          $cygpath = Join-Path $env:MSYS2_LOCATION "usr\bin\cygpath.exe"
+          $tarExe = Join-Path $env:MSYS2_LOCATION "usr\bin\tar.exe"
           if (-not (Test-Path -LiteralPath $cygpath)) { throw "MSYS2 cygpath was not found" }
           if (-not (Test-Path -LiteralPath $tarExe)) { throw "MSYS2 tar was not found" }
           $archiveUnix = & $cygpath -u $archive
