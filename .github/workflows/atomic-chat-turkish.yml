@@ -164,6 +164,16 @@ jobs:
           if ($tarballs.Count -eq 0) { throw "No extension/core tarballs were created in $preInstall" }
           Write-Host "Prepared $($tarballs.Count) pre-install extension/core tarballs."
 
+      - name: Download upstream llama.cpp Windows CPU fallback
+        shell: pwsh
+        working-directory: atomic-chat
+        run: |
+          make download-llamacpp-upstream-backend-win-cpu
+          if ($LASTEXITCODE -ne 0) { throw "Downloading upstream llama.cpp Windows CPU backend failed" }
+          $server = "src-tauri\resources\llamacpp-backend-upstream\build\bin\llama-server.exe"
+          if (-not (Test-Path -LiteralPath $server)) { throw "Upstream llama.cpp server is missing: $server" }
+          Write-Host "Verified upstream llama.cpp CPU fallback: $server"
+
       - name: Build Windows app and installers
         shell: pwsh
         working-directory: atomic-chat
